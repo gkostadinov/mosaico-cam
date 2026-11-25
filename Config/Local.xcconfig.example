@@ -1,0 +1,8 @@
+// Copy this file to Config/Local.xcconfig (git-ignored) and fill in your own values.
+
+// Your Apple developer team ID, e.g. ABCDE12345.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+
+// A reverse-DNS prefix you own, e.g. com.yourname. Changing it later installs a second,
+// separate camera extension, so pick it once.
+MOSAICO_BUNDLE_ID_PREFIX = com.yourname

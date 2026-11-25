@@ -1,0 +1,20 @@
+// Signing and bundle identifiers for MosaicoCam.
+//
+// The camera is a system extension, so the app and the extension must be signed by the
+// same Apple developer team, with a provisioning profile that has the System Extension
+// capability. Xcode's automatic signing creates that profile.
+//
+// Don't put your own values here. Copy Config/Local.xcconfig.example to
+// Config/Local.xcconfig (git-ignored) and set them there; it is included at the end.
+
+// Your Apple developer team ID (Xcode → Settings → Accounts, or developer.apple.com → Account → Membership).
+DEVELOPMENT_TEAM =
+
+// Reverse-DNS prefix for every bundle ID. Bundle IDs are unique across all Apple developer
+// accounts, so use a prefix you own. The app becomes <prefix>.mosaicocam and the camera
+// extension <prefix>.mosaicocam.camera-extension.
+MOSAICO_BUNDLE_ID_PREFIX = com.example
+
+CODE_SIGN_IDENTITY = Apple Development
+
+#include? "Local.xcconfig"

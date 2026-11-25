@@ -1,0 +1,115 @@
+name: MosaicoCam
+options:
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_STRICT_CONCURRENCY: minimal
+
+targets:
+  MosaicoCam:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+      - path: Shared
+    postCompileScripts:
+      - name: Compile Core ML models
+        basedOnDependencyAnalysis: false
+        shell: /bin/bash
+        script: |
+          # Compiles every Models/*.mlpackage (made by scripts/convert_models.sh) into the
+          # app's Resources. The app also works without any models.
+          set -euo pipefail
+          DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          mkdir -p "$DEST"
+          rm -rf "$DEST"/*.mlmodelc
+          shopt -s nullglob
+          for model in "${SRCROOT}"/Models/*.mlpackage; do
+            echo "Compiling $(basename "$model")"
+            xcrun coremlcompiler compile "$model" "$DEST" > /dev/null
+          done
+    settings:
+      base:
+        PRODUCT_NAME: MosaicoCam
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(MOSAICO_BUNDLE_ID_PREFIX).mosaicocam
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/MosaicoCam.entitlements
+        COREML_CODEGEN_LANGUAGE: None
+        ENABLE_APP_SANDBOX: NO
+    dependencies:
+      - target: MosaicoCamExtension
+        embed: true
+        codeSign: true
+
+  MosaicoCamExtension:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: CameraExtension
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+      - path: Shared
+    settings:
+      base:
+        # A system extension's bundle must be named after its bundle ID.
+        PRODUCT_NAME: $(PRODUCT_BUNDLE_IDENTIFIER)
+        PRODUCT_BUNDLE_IDENTIFIER: $(MOSAICO_BUNDLE_ID_PREFIX).mosaicocam.camera-extension
+        INFOPLIST_FILE: CameraExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: CameraExtension/CameraExtension.entitlements
+        ENABLE_APP_SANDBOX: YES
+        SKIP_INSTALL: YES
+
+  mosaico-bench:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Bench
+      - path: App/Upscale
+      - path: App/Processing
+      - path: App/Capture/TestPatternSource.swift
+      - path: App/Capture/CameraCapture.swift
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: mosaico-bench
+        PRODUCT_BUNDLE_IDENTIFIER: $(MOSAICO_BUNDLE_ID_PREFIX).mosaicocam.bench
+        COREML_CODEGEN_LANGUAGE: None
+        ENABLE_HARDENED_RUNTIME: NO
+
+schemes:
+  MosaicoCam:
+    build:
+      targets:
+        MosaicoCam: all
+        MosaicoCamExtension: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  mosaico-bench:
+    build:
+      targets:
+        mosaico-bench: all
+    run:
+      config: Release

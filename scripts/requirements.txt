@@ -1,0 +1,5 @@
+# Versions used to produce and verify the shipped conversions (2026-11-25).
+torch==2.15.0
+coremltools==9.0
+numpy==2.5.5
+pillow==13.0.0
