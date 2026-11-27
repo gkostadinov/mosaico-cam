@@ -43,7 +43,6 @@ struct InspectorView: View {
             .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity)
         }
-        .frame(width: Self.width)
     }
 }
 
@@ -128,7 +127,7 @@ private struct EnhanceTab: View {
                 } label: {
                     Label("Rotate", systemImage: "rotate.right")
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 Toggle(isOn: $model.settings.mirrorOutput) {
                     Label("Mirror what others see", systemImage: "arrow.left.and.right")
                 }
@@ -156,11 +155,12 @@ private struct EnhanceTab: View {
             }
 
             Section("Background") {
-                Picker("Background", selection: $model.settings.background) {
+                Picker(selection: $model.settings.background) {
                     ForEach(FilterSettings.BackgroundMode.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Label("Background", systemImage: "person.and.background.dotted")
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .pickerStyle(.menu)
                 switch model.settings.background {
                 case .blur, .dim:
                     LabeledSlider("Strength", value: $model.settings.backgroundBlurStrength, range: 0...1)
@@ -371,7 +371,7 @@ private struct OutputTab: View {
                 }
                 Picker(selection: $model.upscale.outputHeight) {
                     ForEach(UpscaleSettings.outputHeights, id: \.self) { height in
-                        Text(height == 2160 ? "4K (3840×2160)" : "\(height * 16 / 9)×\(height)").tag(height)
+                        Text(verbatim: height == 2160 ? "4K (3840×2160)" : "\(String(height * 16 / 9))×\(String(height))").tag(height)
                     }
                 } label: {
                     Label("Resolution", systemImage: "rectangle.on.rectangle")
@@ -426,7 +426,7 @@ private struct OutputTab: View {
                     } else {
                         Picker("Model", selection: $model.upscale.modelPath) {
                             ForEach(model.models) { entry in
-                                Text("\(entry.name) · \(Int(entry.inputSize.width))×\(Int(entry.inputSize.height))").tag(Optional(entry.url.path))
+                                Text(verbatim: "\(entry.name) · \(String(Int(entry.inputSize.width)))×\(String(Int(entry.inputSize.height)))").tag(Optional(entry.url.path))
                             }
                         }
                         Toggle("Match model size to camera", isOn: $model.upscale.matchModelToCamera)

@@ -57,7 +57,7 @@ struct LabeledSlider: View {
                     Text(title)
                 }
             }
-            .frame(width: 112, alignment: .leading)
+            .frame(width: 104, alignment: .leading)
             Slider(value: $value, in: range)
                 .controlSize(.small)
             Text(range == 0...1 && format == "%.2f" ? "\(Int((value * 100).rounded()))%" : String(format: format, value))
@@ -99,7 +99,7 @@ struct LevelMeter: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Label(title, systemImage: symbol).frame(width: 112, alignment: .leading)
+            Label(title, systemImage: symbol).frame(width: 104, alignment: .leading)
             LevelBar(level: level)
             Text(level <= -119 ? "—" : String(format: "%.0f dB", level))
                 .font(.caption.monospacedDigit())
