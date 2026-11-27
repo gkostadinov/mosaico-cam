@@ -20,6 +20,8 @@ final class AppModel {
         }
     }
     var cameraStatus = "Looking for cameras…"
+    /// When the selected camera last opened (to tell "starting" from "opened but sends nothing").
+    var cameraOpenedAt: Date?
     var cameraAuthorized = false
     var preferMosaico = true {
         didSet { UserDefaults.standard.set(preferMosaico, forKey: Keys.preferMosaico) }
@@ -123,6 +125,10 @@ final class AppModel {
         let discovered = ModelCatalog.discover()
         if loadedUpscale.modelPath.map({ path in !discovered.contains { $0.url.path == path } }) ?? true {
             loadedUpscale.modelPath = Self.defaultModel(in: discovered)?.url.path
+        }
+        // No converted models (a release download): MetalFX, which needs none.
+        if loadedUpscale.engine == .coreML && discovered.isEmpty {
+            loadedUpscale.engine = .metalFX
         }
         models = discovered
         settings = loadedSettings
@@ -271,10 +277,13 @@ final class AppModel {
         }
         testPattern.stop()
         cameraStatus = "Opening camera…"
+        cameraOpenedAt = nil
         capture.start(deviceID: id) { [weak self] result in
             MainActor.assumeIsolated {
                 switch result {
-                case .success(let description): self?.cameraStatus = description
+                case .success(let description):
+                    self?.cameraStatus = description
+                    self?.cameraOpenedAt = Date()
                 case .failure(let error): self?.cameraStatus = error.localizedDescription
                 }
             }

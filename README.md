@@ -1,6 +1,8 @@
 # MosaicoCam
 
-A native macOS webcam app with live filters, face-aware enhancements and real-time super-resolution to 4K. It publishes the result as a virtual camera that FaceTime, Zoom, Teams, Photo Booth and browsers can use.
+A native macOS webcam app with live filters, face-aware enhancements and real-time super-resolution to 4K, plus a microphone cleaned up by a neural network. It publishes both, as a virtual camera and a virtual microphone that FaceTime, Zoom, Teams, Photo Booth and browsers can use.
+
+![MosaicoCam with the built-in test pattern: the picture on its stage, the floating controls and the Picture tab](docs/screenshots/picture.png)
 
 It was built for the **ESP-Mosaico** USB webcam (an ESP32-based board) and works with any camera the Mac can see.
 
@@ -27,6 +29,13 @@ It was built for the **ESP-Mosaico** USB webcam (an ESP32-based board) and works
   - **clean-up**: 80 Hz low cut, 50/60 Hz hum removal with harmonics, a gate between sentences, a presence lift for clarity
   - live meters, and it runs only while an app records the microphone
 
+## Screenshots
+
+| | |
+|---|---|
+| ![First launch: the setup checklist](docs/screenshots/welcome.png) | ![Enhance: framing, face, background, motion](docs/screenshots/enhance.png) |
+| ![Voice: the microphone, noise removal, level and clean-up](docs/screenshots/voice.png) | ![Output: the virtual camera and microphone, super-resolution](docs/screenshots/output.png) |
+
 ## How it works
 
 ```
@@ -47,7 +56,7 @@ It was built for the **ESP-Mosaico** USB webcam (an ESP32-based board) and works
 
 MosaicoCam is an early, build-it-yourself project:
 
-- There is no signed download yet. You build it with your own Apple developer team (see [Signing](#signing)).
+- Signed and notarized builds are on the [Releases](https://github.com/gkostadinov/mosaico-cam/releases) page. They leave out the neural super-resolution models (research-only training data); convert them with `scripts/convert_models.sh` to use them, or use MetalFX or Apple's super-resolution. To build it yourself, you need your own Apple developer team (see [Signing](#signing)).
 - It is developed and measured on one Mac, an M3 Max with macOS 27.2. Other Apple Silicon Macs should work, at different speeds.
 - The optional neural models were trained on research-only datasets; see [Licence](#licence).
 

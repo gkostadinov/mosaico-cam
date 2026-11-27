@@ -29,7 +29,9 @@ struct ContentView: View {
             }
             .inspector(isPresented: $showInspector) {
                 InspectorView(model: model)
-                    .inspectorColumnWidth(min: 340, ideal: 380, max: 480)
+                    // One width for every tab: with a range, the column followed each tab's
+                    // ideal width and jumped when switching tabs.
+                    .inspectorColumnWidth(InspectorView.width)
             }
             .sheet(isPresented: $showSetup) {
                 SetupSheet(model: model) {
@@ -113,14 +115,22 @@ private struct EmptyStage: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .symbolEffect(.pulse, isActive: !noCamera)
                 }
-                Text(noCamera ? "Connect your ESP-Mosaico" : "Starting the camera…")
-                    .font(.title2.weight(.semibold))
-                Text(noCamera
-                     ? "On the board, open Tools → Webcam and tap the camera. MosaicoCam switches to it as soon as it appears."
-                     : model.cameraStatus)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 440)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    // Opened a while ago but no picture: a closed laptop lid, or a camera another app holds.
+                    let silent = model.cameraOpenedAt.map { context.date.timeIntervalSince($0) > 4 } ?? false
+                    VStack(spacing: 14) {
+                        Text(noCamera ? "Connect your ESP-Mosaico" : (silent ? "No picture from the camera" : "Starting the camera…"))
+                            .font(.title2.weight(.semibold))
+                        Text(noCamera
+                             ? "On the board, open Tools → Webcam and tap the camera. MosaicoCam switches to it as soon as it appears."
+                             : (silent
+                                ? "\(model.cameraStatus). It is open but sends nothing: if it is the Mac's built-in camera, is the lid closed? Pick another camera in the toolbar."
+                                : model.cameraStatus))
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: 440)
+                    }
+                }
                 if noCamera {
                     HStack(spacing: 10) {
                         Button("Use the Test Pattern") { model.selectedDeviceID = TestPatternSource.deviceID }

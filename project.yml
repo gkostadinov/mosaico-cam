@@ -13,7 +13,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "26.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     ENABLE_HARDENED_RUNTIME: YES
@@ -45,11 +45,16 @@ targets:
         shell: /bin/bash
         script: |
           # Compiles every Models/*.mlpackage (made by scripts/convert_models.sh) into the
-          # app's Resources. The app also works without any models.
+          # app's Resources. The app also works without any models. Releases leave them out
+          # (MOSAICO_BUNDLE_MODELS=NO): their training data is for research only.
           set -euo pipefail
           DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
           mkdir -p "$DEST"
           rm -rf "$DEST"/*.mlmodelc
+          if [ "${MOSAICO_BUNDLE_MODELS:-YES}" = "NO" ]; then
+            echo "Not bundling Core ML models (MOSAICO_BUNDLE_MODELS=NO)"
+            exit 0
+          fi
           shopt -s nullglob
           for model in "${SRCROOT}"/Models/*.mlpackage; do
             echo "Compiling $(basename "$model")"
@@ -99,13 +104,14 @@ targets:
       - target: MosaicoCamExtension
         embed: true
         codeSign: true
-      # The microphone driver rides along in Resources; the app installs it (with an admin
-      # password) into /Library/Audio/Plug-Ins/HAL. It is signed by its own target.
+      # The microphone driver rides along in PlugIns (where a Developer ID export re-signs it, as
+      # notarization requires); the app installs it (with an admin password) into
+      # /Library/Audio/Plug-Ins/HAL.
       - target: MosaicoCamMicrophone
         embed: true
-        codeSign: false
+        codeSign: true
         copy:
-          destination: resources
+          destination: plugins
 
   MosaicoCamExtension:
     type: system-extension

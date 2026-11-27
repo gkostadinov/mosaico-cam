@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The controls, in four tabs: the picture's look, the enhancements, the voice, and what goes out.
 struct InspectorView: View {
+    static let width: CGFloat = 380
     @Bindable var model: AppModel
     @AppStorage(UIKeys.inspectorTab) private var tab: InspectorTab = .picture
 
@@ -40,7 +41,9 @@ struct InspectorView: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity)
         }
+        .frame(width: Self.width)
     }
 }
 

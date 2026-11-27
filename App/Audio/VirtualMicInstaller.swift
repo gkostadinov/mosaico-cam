@@ -1,7 +1,7 @@
 import Foundation
 
 /// Installs the "MosaicoCam Microphone" Core Audio driver that ships inside the app
-/// (Contents/Resources/MosaicoCamMicrophone.driver) into /Library/Audio/Plug-Ins/HAL.
+/// (Contents/PlugIns/MosaicoCamMicrophone.driver) into /Library/Audio/Plug-Ins/HAL.
 /// Core Audio only loads drivers from there, so macOS asks for an administrator's password.
 enum VirtualMicInstaller {
     static let bundleName = "MosaicoCamMicrophone.driver"
@@ -9,7 +9,7 @@ enum VirtualMicInstaller {
 
     /// Read once: the app's own bundle doesn't change while it runs.
     static let bundledURL: URL? = {
-        let url = Bundle.main.resourceURL?.appendingPathComponent(bundleName)
+        let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent(bundleName)
         return url.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
     }()
 
