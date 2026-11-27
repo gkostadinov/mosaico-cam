@@ -82,7 +82,7 @@ final class FilterPipeline {
             let filter = CIFilter.noiseReduction()
             filter.inputImage = image
             filter.noiseLevel = Float(0.005 + 0.06 * s.denoise)
-            filter.sharpness = Float(0.4 * (1 - s.denoise))
+            filter.sharpness = 0.4   // it used to drop with the strength: the waxy look
             image = filter.outputImage?.cropped(to: crop) ?? image
         }
 

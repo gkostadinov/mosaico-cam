@@ -12,7 +12,7 @@ It was built for the **ESP-Mosaico** USB webcam (an ESP32-based board) and works
 - **Live filters** on the GPU with Core Image:
   - look presets
   - exposure, brightness, contrast, saturation, vibrance, warmth, tint, vignette and glow
-  - denoise and sharpen
+  - **temporal denoise** (Apple's multi-frame video noise filter: noise averages away over frames, skin and hair texture stay) and sharpen
   - mirror, rotate, zoom, and fill or fit framing
 - **Enhancements** using on-device Vision:
   - **follow face**: smoothed auto pan and zoom, with dead zones

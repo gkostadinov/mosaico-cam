@@ -80,6 +80,8 @@ final class FrameProcessor: @unchecked Sendable {
 
     // Owned by `queue`.
     private let pipeline = FilterPipeline()
+    /// Denoise across frames (keeps skin texture); the single-frame filter is only a fallback.
+    private let denoiser = TemporalDenoiser()
     private let framer = AutoFramer()
     private let autoLight = AutoLight()
     private var upscaler: Upscaler?
@@ -214,7 +216,7 @@ final class FrameProcessor: @unchecked Sendable {
     @discardableResult
     func process(_ pixelBuffer: CVPixelBuffer, time: CMTime) -> FrameTimings? {
         lock.lock()
-        let settings = self.settings
+        var settings = self.settings
         let compare = self.compare
         let rebuild = configurationChanged
         let configuration = upscaleConfiguration
@@ -228,6 +230,22 @@ final class FrameProcessor: @unchecked Sendable {
         guard let upscaler, let inputPool, let outputPool else { return nil }
         let gpu = GPUContext.shared
         var timings = FrameTimings()
+
+        // 0. Denoise across frames, before anything else (the analysis sees a cleaner picture
+        //    too). Apple's temporal filter averages noise away over frames and keeps the texture
+        //    that is the same in each; the single-frame filter in the pipeline is the fallback.
+        var pixelBuffer = pixelBuffer
+        var denoiseMs = 0.0
+        if settings.denoise > 0.001 && TemporalDenoiser.isSupported {
+            let start = CACurrentMediaTime()
+            if let clean = denoiser.process(pixelBuffer, time: time, strength: Float(settings.denoise)) {
+                pixelBuffer = clean
+            }
+            settings.denoise = 0
+            denoiseMs = (CACurrentMediaTime() - start) * 1000
+        } else {
+            denoiser.reset()
+        }
 
         // 1. Analysis on parallel queues: person mask (backgrounds) and faces (follow face,
         //    face light, soft skin, auto exposure). Each frame uses the newest finished result.
@@ -276,7 +294,7 @@ final class FrameProcessor: @unchecked Sendable {
         guard let input = inputPool.make() else { return nil }
         gpu.ciContext.render(filtered, to: input, bounds: CGRect(origin: .zero, size: upscaler.inputSize), colorSpace: nil)
         t1 = CACurrentMediaTime()
-        timings.filter = (t1 - t0) * 1000
+        timings.filter = (t1 - t0) * 1000 + denoiseMs
 
         // 3. Super-resolution.
         t0 = t1

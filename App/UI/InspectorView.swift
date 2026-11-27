@@ -89,6 +89,7 @@ private struct PictureTab: View {
             Section("Detail and style") {
                 LabeledSlider("Sharpen", symbol: "triangle", value: $model.settings.sharpen, range: 0...1)
                 LabeledSlider("Denoise", symbol: "aqi.low", value: $model.settings.denoise, range: 0...1)
+                    .help("Removes sensor noise across frames (Apple's temporal noise filter), keeping skin and hair texture")
                 LabeledSlider("Glow", symbol: "light.max", value: $model.settings.glow, range: 0...1)
                 LabeledSlider("Vignette", symbol: "circle.dashed", value: $model.settings.vignette, range: 0...1)
             }
