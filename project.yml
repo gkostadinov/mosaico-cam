@@ -30,6 +30,14 @@ targets:
         excludes:
           - "Info.plist"
           - "*.entitlements"
+          - "Audio/RNNoise/**"
+      # Xiph's RNNoise (BSD-3-Clause), compiled as is: no warnings from third-party code.
+      - path: App/Audio/RNNoise
+        compilerFlags: ["-w", "-O3"]
+        excludes:
+          - "README.md"
+          - "COPYING"
+          - "AUTHORS"
       - path: Shared
     postCompileScripts:
       - name: Compile Core ML models
@@ -47,6 +55,33 @@ targets:
             echo "Compiling $(basename "$model")"
             xcrun coremlcompiler compile "$model" "$DEST" > /dev/null
           done
+      - name: Embed DeepFilterNet
+        basedOnDependencyAnalysis: false
+        # Declared so that adding or removing them re-signs the app.
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/libdeepfilter.dylib
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/DeepFilterNet3_onnx.tar.gz
+        shell: /bin/bash
+        script: |
+          # Embeds DeepFilterNet (made by scripts/build_deepfilternet.sh) when it's there: the dylib
+          # in Frameworks, signed like the app (it's opened with dlopen; the hardened runtime only
+          # loads code from the app's own team), and the model in Resources. Optional: the app
+          # also works without them.
+          set -euo pipefail
+          DFN_SRC="${SRCROOT}/Models/DeepFilterNet"
+          DFN_LIB="${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/libdeepfilter.dylib"
+          DFN_MODEL="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/DeepFilterNet3_onnx.tar.gz"
+          rm -f "$DFN_LIB" "$DFN_MODEL"
+          if [ ! -f "$DFN_SRC/libdeepfilter.dylib" ] || [ ! -f "$DFN_SRC/DeepFilterNet3_onnx.tar.gz" ]; then
+            echo "DeepFilterNet isn't built (scripts/build_deepfilternet.sh): leaving it out"
+            exit 0
+          fi
+          mkdir -p "$(dirname "$DFN_LIB")" "$(dirname "$DFN_MODEL")"
+          cp "$DFN_SRC/libdeepfilter.dylib" "$DFN_LIB"
+          cp "$DFN_SRC/DeepFilterNet3_onnx.tar.gz" "$DFN_MODEL"
+          IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:-}"
+          [ -n "$IDENTITY" ] || IDENTITY=-
+          codesign --force --sign "$IDENTITY" --timestamp=none --options runtime "$DFN_LIB"
     settings:
       base:
         PRODUCT_NAME: MosaicoCam
@@ -56,10 +91,21 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/MosaicoCam.entitlements
         COREML_CODEGEN_LANGUAGE: None
         ENABLE_APP_SANDBOX: NO
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: App/Audio/RNNoise/RNNoiseBridge.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/App/Audio/RNNoise/include
     dependencies:
       - target: MosaicoCamExtension
         embed: true
         codeSign: true
+      # The microphone driver rides along in Resources; the app installs it (with an admin
+      # password) into /Library/Audio/Plug-Ins/HAL. It is signed by its own target.
+      - target: MosaicoCamMicrophone
+        embed: true
+        codeSign: false
+        copy:
+          destination: resources
 
   MosaicoCamExtension:
     type: system-extension
@@ -97,12 +143,42 @@ targets:
         COREML_CODEGEN_LANGUAGE: None
         ENABLE_HARDENED_RUNTIME: NO
 
+  # Core Audio server plug-in (virtual microphone). Not embedded in the app: it is installed
+  # into /Library/Audio/Plug-Ins/HAL by scripts/install_audio_driver.sh.
+  MosaicoCamMicrophone:
+    type: bundle
+    platform: macOS
+    sources:
+      - path: AudioDriver
+        excludes:
+          - "Info.plist"
+          - "Tests/**"
+    dependencies:
+      - sdk: CoreAudio.framework
+      - sdk: CoreFoundation.framework
+    settings:
+      base:
+        PRODUCT_NAME: MosaicoCamMicrophone
+        # Its own version (scripts/install.sh sets it from a hash of AudioDriver/), so the app
+        # offers to update the installed driver only when the driver itself changed.
+        MOSAICO_DRIVER_VERSION: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: $(MOSAICO_BUNDLE_ID_PREFIX).mosaicocam.audio-driver
+        INFOPLIST_FILE: AudioDriver/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        WRAPPER_EXTENSION: driver
+        INSTALL_PATH: /Library/Audio/Plug-Ins/HAL
+        SKIP_INSTALL: YES
+        GCC_C_LANGUAGE_STANDARD: gnu17
+        WARNING_CFLAGS: -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wshorten-64-to-32 -Wfunction-effects -Wmissing-prototypes -Wstrict-prototypes
+    scheme: {}
+
 schemes:
   MosaicoCam:
     build:
       targets:
         MosaicoCam: all
         MosaicoCamExtension: all
+        MosaicoCamMicrophone: all
     run:
       config: Debug
     archive:

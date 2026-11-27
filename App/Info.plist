@@ -26,6 +26,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>MosaicoCam reads your USB camera to apply filters and super-resolution, then republishes it as the MosaicoCam camera.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MosaicoCam filters your microphone (noise removal, auto level) and republishes it as the MosaicoCam Microphone, only while an app records that microphone.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>

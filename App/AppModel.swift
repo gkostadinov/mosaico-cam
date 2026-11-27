@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import AppKit
+import CoreAudio
 import UniformTypeIdentifiers
 import Foundation
 import Observation
@@ -43,6 +44,41 @@ final class AppModel {
         didSet { processor.setCompare(compare) }
     }
 
+    // Microphone: the board's (or another) mic, filtered into the "MosaicoCam Microphone".
+    var mics: [MicDevice] = []
+    var selectedMicID: String? {
+        didSet {
+            guard oldValue != selectedMicID else { return }
+            UserDefaults.standard.set(selectedMicID, forKey: Keys.mic)
+            evaluateMicrophone(restart: true)
+        }
+    }
+    var preferMosaicoMic = true {
+        didSet { UserDefaults.standard.set(preferMosaicoMic, forKey: Keys.preferMosaicoMic) }
+    }
+    var voice: VoiceSettings {
+        didSet {
+            audio.update(settings: voice)
+            save(voice, key: Keys.voice)
+        }
+    }
+    /// Runs the microphone with no app recording it, to try the filters and watch the meters.
+    var micTest = false {
+        didSet { evaluateMicrophone() }
+    }
+    var voiceMeters = VoiceMeters()
+    var micState: AudioPipeline.State = .stopped
+    var micAuthorized = false
+    var virtualMicInstalled = false
+    /// An app is recording "MosaicoCam Microphone".
+    var virtualMicInUse = false
+    /// Sends silence to "MosaicoCam Microphone" (not saved: every launch starts unmuted).
+    var micMuted = false {
+        didSet { audio.setMuted(micMuted) }
+    }
+    var micInstalling = false
+    var micInstallMessage: String?
+
     var stats = ProcessingStats()
     var models: [ModelCatalog.Entry] = []
     var sinkState: VirtualCameraSink.State = .searching
@@ -59,12 +95,25 @@ final class AppModel {
     @ObservationIgnored private let processor: FrameProcessor
     @ObservationIgnored private let sink = VirtualCameraSink()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored let audio = AudioPipeline()
+    @ObservationIgnored var audioListeners: [AudioObjectPropertyListenerBlock] = []
+    @ObservationIgnored var virtualMicListener: (AudioObjectID, AudioObjectPropertyListenerBlock)?
+    @ObservationIgnored var audioSource: String?
+    @ObservationIgnored var audioGeneration = 0
+    /// Keeps App Nap away: during a call MosaicoCam sits behind the call app, and a napping app
+    /// gets its threads moved to slow cores (the voice filter took ten times longer).
+    @ObservationIgnored private var activity: NSObjectProtocol?
+    /// The driver version installed in /Library/Audio/Plug-Ins/HAL (read when devices change).
+    var installedMicDriverVersion: String?
 
-    private enum Keys {
+    enum Keys {
         static let filters = "filters.v1"
         static let upscale = "upscale.v1"
         static let device = "device"
         static let preferMosaico = "preferMosaico"
+        static let mic = "mic"
+        static let preferMosaicoMic = "preferMosaicoMic"
+        static let voice = "voice.v1"
     }
 
     init() {
@@ -79,6 +128,8 @@ final class AppModel {
         settings = loadedSettings
         upscale = loadedUpscale
         preferMosaico = defaults.object(forKey: Keys.preferMosaico) as? Bool ?? true
+        voice = Self.load(VoiceSettings.self, key: Keys.voice) ?? .default
+        preferMosaicoMic = defaults.object(forKey: Keys.preferMosaicoMic) as? Bool ?? true
         processor = FrameProcessor(upscale: loadedUpscale.configuration())
         processor.update(settings: loadedSettings)
         preview.mirrored = loadedSettings.mirrorPreview
@@ -89,6 +140,10 @@ final class AppModel {
         extensionManager.refresh()
         sink.start()
         requestCameraAccess()
+        startMicrophone()
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "Live camera and microphone processing")
     }
 
     // MARK: Pipeline
@@ -337,8 +392,10 @@ final class AppModel {
     func relaunch() {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 1; /usr/bin/open -n \"$0\" --args --relaunched", Bundle.main.bundleURL.path]
+        task.arguments = ["-c", "sleep 2; /usr/bin/open -n \"$0\" --args --relaunched", Bundle.main.bundleURL.path]
         try? task.run()
+        // terminate can be put off (an open sheet, a pending reply): never leave two copies running.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { exit(0) }
         NSApplication.shared.terminate(nil)
     }
 
@@ -372,7 +429,7 @@ final class AppModel {
 
     // MARK: Persistence
 
-    private func save<T: Encodable>(_ value: T, key: String) {
+    func save<T: Encodable>(_ value: T, key: String) {
         if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: key)
         }

@@ -36,14 +36,19 @@ else
   echo "$EXT_HASH $BUILD_NUMBER" > "$STATE"
   echo "Camera extension changed: new build $BUILD_NUMBER (open camera apps will need a restart)"
 fi
+# The microphone driver's version: a hash of its sources (the app offers an update when it differs
+# from the installed one).
+DRIVER_VERSION="$(cat AudioDriver/*.c AudioDriver/Info.plist | shasum -a 256 | cut -c1-12)"
 xcodebuild -project MosaicoCam.xcodeproj -scheme MosaicoCam -configuration Release \
   -derivedDataPath build/DerivedData \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" build | grep -E "error:|warning: .*signing|BUILD (SUCCEEDED|FAILED)"
+  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MOSAICO_DRIVER_VERSION="$DRIVER_VERSION" build | grep -E "error:|warning: .*signing|BUILD (SUCCEEDED|FAILED)"
 
 APP=build/DerivedData/Build/Products/Release/MosaicoCam.app
 codesign --verify --deep --strict "$APP"
 osascript -e 'tell application "MosaicoCam" to quit' >/dev/null 2>&1 || true
+sleep 1
+pkill -x MosaicoCam 2>/dev/null || true   # a second copy (e.g. one left by a relaunch)
 sleep 1
 rm -rf /Applications/MosaicoCam.app
 ditto "$APP" /Applications/MosaicoCam.app

@@ -56,9 +56,14 @@ final class PreviewRenderer: @unchecked Sendable {
 
 struct PreviewView: NSViewRepresentable {
     let renderer: PreviewRenderer
+    var cornerRadius: CGFloat = 0
 
     func makeNSView(context: Context) -> PreviewHostView {
-        PreviewHostView(renderer: renderer)
+        let view = PreviewHostView(renderer: renderer)
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = cornerRadius > 0
+        return view
     }
 
     func updateNSView(_ nsView: PreviewHostView, context: Context) {}

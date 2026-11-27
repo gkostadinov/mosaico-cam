@@ -21,6 +21,11 @@ It was built for the **ESP-Mosaico** USB webcam (an ESP32-based board) and works
 - **Frame generation**: interpolates a slower camera (e.g. 17 fps) up to a steady 25 fps with Apple's ML frame interpolation.
 - **Super-resolution to 3840×2160** in real time. The engine is your choice: MetalFX, Apple's ML super-resolution, or a neural network converted to Core ML (SPANV2, RT4KSR or Real-ESRGAN). The measured frame rate shows on the preview.
 - **Virtual camera**: a CoreMediaIO Camera Extension publishes the result as a camera named **"MosaicoCam"**. Apps can choose 4K, 1440p, 1080p or 720p.
+- **Microphone**: picks up the board's USB microphone ("ESP-Mosaico Microphone") or any other, cleans it up, and publishes it as a microphone named **"MosaicoCam Microphone"**:
+  - **neural noise removal**: [DeepFilterNet 3](https://github.com/Rikorose/DeepFilterNet) (full-band 48 kHz speech enhancement) or the lighter [RNNoise](https://github.com/xiph/rnnoise), with a strength control
+  - **auto level**: steady speech level, driven by the network's voice detection so pauses aren't pumped up; a −1 dBFS limiter
+  - **clean-up**: 80 Hz low cut, 50/60 Hz hum removal with harmonics, a gate between sentences, a presence lift for clarity
+  - live meters, and it runs only while an app records the microphone
 
 ## How it works
 
@@ -59,6 +64,7 @@ MosaicoCam is an early, build-it-yourself project:
 ```bash
 cp Config/Local.xcconfig.example Config/Local.xcconfig   # then set your team ID and bundle ID prefix in it
 scripts/convert_models.sh   # optional: download + convert the Core ML super-resolution models (~1 min)
+scripts/build_deepfilternet.sh   # optional: DeepFilterNet 3 for the microphone (needs Rust; ~1 min)
 scripts/install.sh          # generate the Xcode project, build (Release), copy to /Applications, open
 ```
 
@@ -69,6 +75,8 @@ When MosaicoCam opens for the first time:
 3. Open Photo Booth (or FaceTime, Zoom or a browser) and choose **Camera → MosaicoCam**.
 
 The camera shows a "MosaicoCam: open the app" card whenever the app is not sending frames.
+
+For the microphone, press **Install microphone…** in the Microphone section (macOS asks for an administrator's password: Core Audio drivers live in `/Library/Audio/Plug-Ins/HAL`), allow **microphone access** when asked, and choose **MosaicoCam Microphone** as the microphone in your call app.
 
 To use the ESP-Mosaico board, turn on **Tools → Webcam** on its screen. The app switches to it automatically when it appears; turn this off with "Switch to ESP-Mosaico when it appears". It matches the board by name ("ESP-Mosaico Camera"; older firmware used a lowercase "c") or by USB ID 303A:8102. With no camera attached, pick **Test pattern** to try everything.
 
@@ -103,6 +111,30 @@ For distribution to other Macs, sign with a Developer ID Application certificate
 macOS only replaces an installed extension when its `CFBundleVersion` changes. `install.sh` stamps a new build number (yyyyMMddHHmm) only when `CameraExtension/` or `Shared/` changed since the last install, so app-only updates leave the running extension alone. On launch from /Applications, the app installs or updates the extension if the bundled build differs from the active one. An update needs no new approval.
 
 **After an install or update, restart apps that use the camera.** On macOS 27.2, a process only sees camera-extension devices that were active when it started using the camera system. MosaicoCam relaunches itself once after an install or update, and shows **Relaunch to connect** if it still can't reach the camera. FaceTime, Zoom, Photo Booth and browsers that were open lose the MosaicoCam camera until you restart them.
+
+## Microphone
+
+```
+ ESP-Mosaico ──USB audio (48 kHz)──▶ MosaicoCam ──▶ filter thread, 10 ms frames:
+                                                     low cut → hum notches → DeepFilterNet 3 / RNNoise
+                                                     → gate → clarity → auto level → −1 dBFS limiter
+                                                                         │
+            FaceTime, Zoom, browsers ◀── "MosaicoCam Microphone" ◀── hidden feed (loopback driver)
+```
+
+- **Only while it's used:** MosaicoCam opens the microphone only while an app records "MosaicoCam Microphone" (or while you set it up with "Listen now"), so the Mac's microphone light means your voice is going somewhere.
+- **Noise removal:** [DeepFilterNet 3](https://github.com/Rikorose/DeepFilterNet) is a full-band 48 kHz neural speech enhancer. It is built by `scripts/build_deepfilternet.sh`; without it, the lighter [RNNoise](https://github.com/xiph/rnnoise) is used. The strength sets how far noise may be turned down.
+- **Auto level** follows your voice only while the network hears speech, so pauses aren't pumped up. It climbs at 6 dB/s, or 20 dB/s when far below the target.
+- **Clean-up:** an 80 Hz low cut, notches at 50 or 60 Hz and three harmonics, an 18 dB gate between sentences, and a presence lift.
+- **Clocks:** the microphone and the virtual microphone run on different clocks. The feed keeps 20 ms buffered by dropping or repeating one sample now and then, which covers differences of up to 0.1 %.
+- **Driver:** a Core Audio server plug-in (`AudioDriver/`) with a visible input ("MosaicoCam Microphone") and a hidden output, the feed. **Install microphone…** in the app copies it into `/Library/Audio/Plug-Ins/HAL` (macOS asks for an administrator's password). `scripts/install_audio_driver.sh` and `scripts/uninstall_audio_driver.sh` do the same from a terminal, and `AudioDriver/Tests/run_smoke.sh` tests the driver without installing it.
+
+Measured on an M3 Max (`scripts/bench_deepfilternet.sh`: speech with white, pink and fan noise mixed in at 5 dB SNR):
+
+| Engine | Time per 10 ms of audio | Added delay | Noise between words | Estimated SNR |
+|---|---|---|---|---|
+| DeepFilterNet 3 | 0.26 ms | 30 ms | −42 dB | 5 → 47 dB |
+| RNNoise | 0.12 ms | 10 ms | −7 to −9 dB | 5.5 → 12 dB |
 
 ## Super-resolution engines
 
@@ -223,6 +255,8 @@ build/DerivedData/Build/Products/Release/mosaico-bench --frame-gen --frame-gen-l
 | `App/Upscale` | `Upscaler` protocol, Lanczos, MetalFX, VideoToolbox ML scalers, Core ML engine and model catalogue |
 | `App/Output` | `VirtualCameraSink` (CoreMediaIO sink stream client), `ExtensionManager` (`OSSystemExtensionRequest`) |
 | `App/UI` | SwiftUI window, controls and `AVSampleBufferDisplayLayer` preview |
+| `App/Audio` | Microphone: device lookup (`AudioDevices`), capture → filters → virtual microphone (`AudioPipeline`), the filter chain (`VoiceFilters`), the DeepFilterNet wrapper, the driver installer, and Xiph's RNNoise (C, BSD-3-Clause) |
+| `AudioDriver` | The "MosaicoCam Microphone" Core Audio server plug-in |
 | `CameraExtension` | The CMIO camera extension: source and sink streams, format scaling, placeholder card |
 | `Shared` | IDs and formats shared by the app and the extension |
 | `Bench` | `mosaico-bench` |
@@ -255,6 +289,8 @@ build/DerivedData/Build/Products/Release/mosaico-bench --frame-gen --frame-gen-l
 - **Removing it:** press **Remove** in the app (or delete the app from /Applications), then confirm in System Settings.
 - **Photo Booth shows the "open the app" card:** the app isn't running, or it isn't connected to the sink. The status at the bottom right of the app window says "Sending to MosaicoCam camera" when it is.
 - **"MosaicoCam" is missing from an app's camera list, or the app says "Waiting for the MosaicoCam camera…":** restart that app. Apps only see camera extensions that were active when they started.
+- **"MosaicoCam Microphone" is missing:** press **Install microphone…** in the app (or run `scripts/install_audio_driver.sh`); call apps that were open may need a restart to list it.
+- **The microphone is silent:** MosaicoCam must be running, and its Microphone section must show a source. The meters show what it hears and sends; "Test without an app" runs it without a call.
 - **Low frame rate with the ESP-Mosaico board:** compare the overlay's "camera fps" with the output fps. If both are low, the camera is the limit (dim light lengthens exposure). `UVCAssistant` logs show corrupt MJPEG frames coming from the board.
 
 ## Contributing
@@ -264,6 +300,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Licence
 
 MosaicoCam is released under the [MIT License](LICENSE).
+
+The microphone's engines: RNNoise is included (BSD-3-Clause); DeepFilterNet 3 (MIT or Apache-2.0) is built by `scripts/build_deepfilternet.sh` and not committed. Their licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The super-resolution models are not part of this repository. `scripts/convert_models.sh` downloads them from their authors; their code licences, and the research-only terms of their training data, are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
